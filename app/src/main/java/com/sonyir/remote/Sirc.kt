@@ -11,11 +11,13 @@ package com.sonyir.remote
 data class IrCode(val bits: Int, val address: Int, val command: Int, val extended: Int = 0) {
 
     val isNec get() = bits == 32
+    val isRca get() = bits == 24
 
     fun serialize(): String = "$bits:$address:$command:$extended"
 
     fun describe(): String = when {
         isNec -> "NEC  addr 0x%02X  cmd 0x%02X".format(address, command)
+        isRca -> "RCA  addr 0x%X  cmd 0x%02X".format(address, command)
         bits == 20 -> "SIRC-20  dev 0x%02X  ext 0x%02X  cmd 0x%02X".format(address, extended, command)
         else -> "SIRC-$bits  addr 0x%02X  cmd 0x%02X".format(address, command)
     }
@@ -33,9 +35,23 @@ data class IrCode(val bits: Int, val address: Int, val command: Int, val extende
 /** Builds ConsumerIrManager patterns (microseconds, starting with a mark). */
 object IrEncoder {
 
-    fun carrier(code: IrCode): Int = if (code.isNec) 38_000 else 40_000
+    fun carrier(code: IrCode): Int = if (code.isNec || code.isRca) 38_000 else 40_000
 
-    fun pattern(code: IrCode): IntArray = if (code.isNec) nec(code) else sirc(code)
+    fun pattern(code: IrCode): IntArray = when { code.isNec -> nec(code); code.isRca -> rca(code); else -> sirc(code) }
+
+    // ---------------- RCA (used by TCL-made Thomson TVs) ----------------
+    // 4 ms header, then 4-bit address + 8-bit command MSB first, then both inverted; 500 µs marks, 1 ms / 2 ms spaces. Sent twice.
+    private fun rca(code: IrCode): IntArray {
+        val p = ArrayList<Int>(110)
+        repeat(2) {
+            p.add(4000); p.add(4000)
+            fun bits(v: Int, n: Int) { for (i in n - 1 downTo 0) { p.add(500); p.add(if ((v shr i) and 1 == 1) 2000 else 1000) } }
+            bits(code.address and 0xF, 4); bits(code.command and 0xFF, 8)
+            bits(code.address.inv() and 0xF, 4); bits(code.command.inv() and 0xFF, 8)
+            p.add(500); p.add(8000)
+        }
+        return p.toIntArray()
+    }
 
     // ---------------- Sony SIRC ----------------
     private const val UNIT = 600

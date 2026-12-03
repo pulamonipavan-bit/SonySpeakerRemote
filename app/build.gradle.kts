@@ -11,8 +11,8 @@ android {
         applicationId = "com.sonyir.remote"
         minSdk = 23
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // Fixed key so every GitHub build can install over the previous one.
